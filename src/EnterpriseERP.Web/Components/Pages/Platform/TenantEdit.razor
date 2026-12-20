@@ -1,0 +1,89 @@
+@page "/platform/tenants/{Id:long}"
+@attribute [Authorize(Policy = ErpPermissions.TenantsManage)]
+@using EnterpriseERP.Application.Tenants
+@inject TenantService Service
+@inject NavigationManager Navigation
+<PageTitle>@(details?.Values.Name ?? "Tenant") | Enterprise ERP</PageTitle>
+<p><a href="/platform/tenants">← Tenants</a></p>
+@if (details is null) { <div class="notice"><strong>Tenant not found</strong><p>It may have been deleted.</p></div> }
+else
+{
+    <div class="dashboard-heading">
+        <div><p class="eyebrow">TENANT · <code>@details.Values.Code</code></p><h1>@details.Values.Name</h1>
+            <p class="text-secondary">Created @details.CreatedAt.ToString("yyyy-MM-dd") · @details.Members active members</p></div>
+        <span class="badge fs-6 @Tenants.StatusClass(details.Values.Status)">@details.Values.Status</span>
+    </div>
+    @if (Message is not null) { <div class="alert @(Ok == false ? "alert-warning" : "alert-success")" role="status">@Message</div> }
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+
+    <form method="post" @onsubmit="Save" @formname="tenant-save" class="overview-card mb-4">
+        <AntiforgeryToken />
+        <h2 class="h5 mb-3">Details</h2>
+        <TenantFields Model="model" />
+        <p class="form-text">Suspending or closing a tenant immediately stops its members from working in it. Their accounts stay intact.</p>
+        <button type="submit" class="btn btn-primary">Save changes</button>
+    </form>
+
+    <div class="overview-card mb-4">
+        <h2 class="h5">Tenant administrators</h2>
+        @if (details.AdministratorEmails.Count == 0) { <p class="text-secondary">No active administrator. Add one so the organization can manage itself.</p> }
+        else { <ul>@foreach (var email in details.AdministratorEmails) { <li>@email</li> }</ul> }
+        <form method="post" @onsubmit="AddAdministrator" @formname="tenant-admin">
+            <AntiforgeryToken />
+            <MemberFields Prefix="Admin" Required="true" />
+            <button type="submit" class="btn btn-outline-primary mt-3">Add administrator</button>
+        </form>
+    </div>
+
+    <div class="overview-card border-danger">
+        <h2 class="h5 text-danger">Delete tenant</h2>
+        <p class="text-secondary">Only a <strong>CLOSED</strong> tenant without business records can be deleted. Its roles, rights and memberships are removed; user accounts are kept. Tenants with records must stay closed.</p>
+        <form method="post" @onsubmit="Delete" @formname="tenant-delete" class="d-flex gap-2 flex-wrap">
+            <AntiforgeryToken />
+            <input name="Confirm" class="form-control w-auto" placeholder="Type @details.Values.Code to confirm" aria-label="Type the tenant code to confirm" autocomplete="off" />
+            <button type="submit" class="btn btn-outline-danger" disabled="@(details.Values.Status != TenantStatus.Closed)">Delete permanently</button>
+        </form>
+    </div>
+}
+@code {
+    [Parameter] public long Id { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? Message { get; set; }
+    [SupplyParameterFromQuery] public bool? Ok { get; set; }
+    private TenantDetails? details;
+    private TenantInput model = new();
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is null) return;
+        details = await Service.Get(HttpContext.User, Id);
+        if (details is not null) model = details.Values;
+    }
+
+    private async Task Save()
+    {
+        model = FormValues.Tenant(HttpContext!.Request.Form);
+        var result = await Service.Update(HttpContext.User, Id, model);
+        Finish(result);
+    }
+
+    private async Task AddAdministrator()
+    {
+        var input = FormValues.Member(HttpContext!.Request.Form, "Admin") ?? new TenantMemberInput();
+        Finish(await Service.AddAdministrator(HttpContext.User, Id, input));
+    }
+
+    private async Task Delete()
+    {
+        var result = await Service.Delete(HttpContext!.User, Id, HttpContext.Request.Form["Confirm"].ToString());
+        if (result.Succeeded) Navigation.NavigateTo("/platform/tenants?message=" + Uri.EscapeDataString(result.Message));
+        else error = result.Message;
+    }
+
+    private void Finish(TenantResult result)
+    {
+        if (result.Succeeded) Navigation.NavigateTo($"/platform/tenants/{Id}?message={Uri.EscapeDataString(result.Message)}");
+        else error = result.Message;
+    }
+}

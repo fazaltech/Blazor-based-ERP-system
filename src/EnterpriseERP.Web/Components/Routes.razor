@@ -1,7 +1,12 @@
 ﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
-            <NotAuthorized><p>You are not authorized to view this page.</p></NotAuthorized>
+            <NotAuthorized>
+                @* Endpoint authorization normally answers first with a redirect; this covers in-circuit navigation. *@
+                @if (context.User.Identity?.IsAuthenticated == true) { <RedirectTo Url="/account/access-denied" /> }
+                else { <RedirectTo Url="/account/login" IncludeReturnUrl="true" /> }
+            </NotAuthorized>
+            <Authorizing><p class="p-4">Checking access…</p></Authorizing>
         </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>

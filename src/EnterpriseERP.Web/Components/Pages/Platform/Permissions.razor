@@ -1,0 +1,20 @@
+@page "/permissions"
+@attribute [Authorize(Policy = ErpPermissions.PermissionsManage)]
+<PageTitle>Rights catalog | Enterprise ERP</PageTitle>
+<PagePlaceholder Area="Platform administration" Title="Rights catalog" Description="Every right the application enforces."
+    Note="Platform rights come from platform roles. Organization rights come only from the user's roles in the organization they are working in, and are re-checked against the database on every request.">
+    <div class="table-responsive mt-3"><table class="table bg-white">
+        <thead><tr><th>Right</th><th>Description</th><th>Scope</th><th>Default roles</th></tr></thead>
+        <tbody>
+        @foreach (var permission in ErpPermissions.All)
+        {
+            <tr>
+                <td><code>@permission</code></td>
+                <td>@ErpPermissions.Describe(permission)</td>
+                <td>@(ErpPermissions.IsPlatform(permission) ? "Platform" : "Organization")</td>
+                <td class="small">@(ErpPermissions.IsPlatform(permission) ? ErpRoles.SuperAdmin : string.Join(", ", ErpTenantRoles.DefaultPermissions.Where(r => r.Value.Contains(permission)).Select(r => r.Key)))</td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+</PagePlaceholder>

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\EnterpriseERP.Infrastructure\EnterpriseERP.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\EnterpriseERP.Web\EnterpriseERP.Web.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,5 +1,17 @@
 @page "/account/access-denied"
 @layout AccountLayout
 @attribute [AllowAnonymous]
-<PageTitle>Access denied</PageTitle>
-<div class="login-card"><h1>Access denied</h1><p>You don't have permission to view this page.</p><a href="/dashboard">Return to dashboard</a></div>
+<PageTitle>Access denied | Enterprise ERP</PageTitle>
+<div class="login-card">
+    <div class="login-mark">E</div>
+    <h1>Access denied</h1>
+    <p class="text-secondary">You don't have permission to view this page. Contact your administrator if you need access.</p>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="/dashboard" class="btn btn-primary">Return to dashboard</a>
+        <AuthorizeView>
+            <Authorized>
+                <form method="post" action="/account/logout" data-enhance="false"><AntiforgeryToken /><button type="submit" class="btn btn-outline-secondary">Sign in as a different user</button></form>
+            </Authorized>
+        </AuthorizeView>
+    </div>
+</div>

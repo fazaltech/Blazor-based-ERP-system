@@ -1,0 +1,77 @@
+@page "/tenant/users"
+@attribute [Authorize(Policy = ErpPermissions.TenantUsersView)]
+@using EnterpriseERP.Application.Tenants
+@inject TenantAdministrationService Service
+@inject IAuthorizationService Authorization
+@inject NavigationManager Navigation
+<PageTitle>Users | @TenantName</PageTitle>
+<div class="dashboard-heading">
+    <div><p class="eyebrow">ORGANIZATION · @TenantName.ToUpperInvariant()</p><h1>Users</h1><p class="text-secondary">People who can sign in to this organization and the roles they hold here.</p></div>
+</div>
+@if (Message is not null) { <div class="alert alert-success mt-3" role="status">@Message</div> }
+@if (error is not null) { <div class="alert alert-danger mt-3" role="alert">@error</div> }
+@if (members is null) { <p>Loading…</p> }
+else
+{
+    <div class="table-responsive mt-3"><table class="table align-middle bg-white">
+        <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th>@if (canManage) { <th></th> }</tr></thead>
+        <tbody>
+        @foreach (var m in members)
+        {
+            <tr>
+                <td>@m.Name</td><td>@m.Email</td>
+                <td>@(m.RoleCodes.Count == 0 ? "—" : string.Join(", ", m.RoleCodes.Select(RoleName)))</td>
+                <td>@if (!m.MembershipActive) { <span class="badge text-bg-secondary">Removed</span> } else if (!m.AccountActive) { <span class="badge text-bg-warning">Account disabled</span> } else { <span class="badge text-bg-success">Active</span> }</td>
+                @if (canManage) { <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/tenant/users/@m.TenantUserId">Edit</a></td> }
+            </tr>
+        }
+        </tbody>
+    </table></div>
+
+    @if (canManage)
+    {
+        <form method="post" @onsubmit="Add" @formname="member-add" class="overview-card mt-3">
+            <AntiforgeryToken />
+            <h2 class="h5 mb-3">Add a user</h2>
+            <MemberFields Prefix="Member" Required="true" />
+            <fieldset class="mt-3">
+                <legend class="form-label">Roles</legend>
+                @foreach (var role in roles)
+                {
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" name="Roles" value="@role.Code" id="add-role-@role.Id" checked="@(role.Code == ErpTenantRoles.Employee)" />
+                        <label class="form-check-label" for="add-role-@role.Id">@role.Name</label>
+                    </div>
+                }
+            </fieldset>
+            <button type="submit" class="btn btn-primary mt-3">Add user</button>
+        </form>
+    }
+}
+@code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? Message { get; set; }
+    private IReadOnlyList<TenantMember>? members;
+    private IReadOnlyList<TenantRole> roles = [];
+    private bool canManage;
+    private string? error;
+    private string TenantName => HttpContext?.User.FindFirst(ErpClaimTypes.ActiveTenantName)?.Value ?? "Organization";
+    private string RoleName(string code) => roles.FirstOrDefault(r => r.Code == code)?.Name ?? code;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is null) return;
+        canManage = (await Authorization.AuthorizeAsync(HttpContext.User, ErpPermissions.TenantUsersManage)).Succeeded;
+        members = await Service.Members(HttpContext.User);
+        roles = await Service.Roles(HttpContext.User);
+    }
+
+    private async Task Add()
+    {
+        var form = HttpContext!.Request.Form;
+        var input = FormValues.Member(form, "Member") ?? new TenantMemberInput();
+        var result = await Service.AddMember(HttpContext.User, input, FormValues.All(form, "Roles"));
+        if (result.Succeeded) Navigation.NavigateTo("/tenant/users?message=" + Uri.EscapeDataString(result.Message));
+        else error = result.Message;
+    }
+}

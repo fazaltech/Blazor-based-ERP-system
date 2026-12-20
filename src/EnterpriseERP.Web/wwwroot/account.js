@@ -1,11 +1,24 @@
 document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("login-form");
-    const toggle = document.getElementById("show-password");
+    if (!form) return;
     const password = document.getElementById("password");
-    toggle?.addEventListener("change", () => { password.type = toggle.checked ? "text" : "password"; });
-    form?.addEventListener("submit", () => {
-        const button = form.querySelector("button[type=submit]");
+    const toggle = document.getElementById("toggle-password");
+    toggle?.addEventListener("click", () => {
+        const show = password.type === "password";
+        password.type = show ? "text" : "password";
+        toggle.textContent = show ? "Hide" : "Show";
+        toggle.setAttribute("aria-pressed", String(show));
+    });
+    form.addEventListener("submit", event => {
+        if (!form.checkValidity()) {
+            event.preventDefault();
+            event.stopPropagation();
+            form.classList.add("was-validated");
+            return;
+        }
+        const button = document.getElementById("login-button");
         button.disabled = true;
-        button.textContent = "Signing in…";
+        button.querySelector(".spinner-border")?.classList.remove("d-none");
+        button.querySelector(".label").textContent = "Signing in…";
     });
 });

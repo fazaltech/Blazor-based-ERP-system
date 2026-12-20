@@ -1,11 +1,54 @@
 @inherits LayoutComponentBase
-<div class="page"><aside class="sidebar"><NavMenu /></aside><main>
-    <div class="top-row px-4"><span>ERP workspace</span><AuthorizeView><Authorized>
-        <details class="profile-menu"><summary>@context.User.Identity?.Name</summary><div>
-            <AuthorizeView Roles="SuperAdmin"><Authorized Context="roleContext"><small>SuperAdmin</small></Authorized></AuthorizeView>
-            <form method="post" action="/account/logout" data-enhance="false"><AntiforgeryToken /><button type="submit" class="btn btn-link">Sign out</button></form>
-        </div></details>
-    </Authorized></AuthorizeView></div>
-    <article class="content px-4">@Body</article>
-</main></div>
+<AuthorizeView>
+    <Authorized>
+        <div class="page"><aside class="sidebar"><NavMenu /></aside><main>
+            <header class="top-row px-4">
+                <span class="workspace">
+                    @if (context.User.FindFirst(ErpClaimTypes.ActiveTenantName) is { } tenant) { <span class="text-secondary small d-block">Organization</span><strong>@tenant.Value</strong> }
+                    else if (ErpPermissionResolver.HasAnyPlatformPermission(context.User)) { <span class="text-secondary small d-block">Workspace</span><strong>Platform administration</strong> }
+                    else { <strong>ERP workspace</strong> }
+                    @if (CanSwitch(context.User)) { <a href="/account/select-tenant" class="small ms-2">Switch</a> }
+                </span>
+                <details class="profile-menu">
+                    <summary aria-label="Profile menu">
+                        <span class="avatar" aria-hidden="true">@Initial(context.User)</span>
+                        <span class="profile-text"><strong>@DisplayName(context.User)</strong><small>@RoleLabel(context.User)</small></span>
+                    </summary>
+                    <div class="profile-dropdown">
+                        <p class="mb-1"><strong>@DisplayName(context.User)</strong></p>
+                        <p class="small text-secondary mb-2">@context.User.Identity?.Name</p>
+                        <p class="small mb-3">Role: @RoleLabel(context.User)</p>
+                        @if (CanSwitch(context.User)) { <a href="/account/select-tenant" class="btn btn-outline-primary btn-sm w-100 mb-2">Switch organization</a> }
+                        <form method="post" action="/account/logout" data-enhance="false"><AntiforgeryToken /><button type="submit" class="btn btn-outline-secondary btn-sm w-100">Logout</button></form>
+                    </div>
+                </details>
+            </header>
+            <article class="content px-4">@Body</article>
+        </main></div>
+    </Authorized>
+    <NotAuthorized>
+        @* Anonymous visitors never see the ERP sidebar or navbar. *@
+        <div class="account-shell">@Body</div>
+    </NotAuthorized>
+</AuthorizeView>
 <div id="blazor-error-ui" data-nosnippet>An unexpected error occurred. <a href="." class="reload">Reload</a><span class="dismiss">🗙</span></div>
+@code {
+    private static string DisplayName(System.Security.Claims.ClaimsPrincipal user) =>
+        user.FindFirst(ErpClaimTypes.DisplayName)?.Value ?? user.Identity?.Name ?? "User";
+
+    private static string Initial(System.Security.Claims.ClaimsPrincipal user) =>
+        DisplayName(user).Trim() is { Length: > 0 } name ? name[..1].ToUpperInvariant() : "U";
+
+    private static string RoleLabel(System.Security.Claims.ClaimsPrincipal user)
+    {
+        var roles = ErpRoles.All.Where(user.IsInRole).ToList();
+        if (roles.Count > 0) return string.Join(", ", roles);
+        return user.FindFirst(ErpClaimTypes.ActiveTenantName) is { } tenant ? "Member of " + tenant.Value : "No organization selected";
+    }
+
+    private static bool CanSwitch(System.Security.Claims.ClaimsPrincipal user)
+    {
+        var memberships = ErpTenantAccess.TenantsOf(user).Count;
+        return memberships > 1 || (memberships == 1 && (ErpTenantAccess.ActiveTenant(user) is null || ErpPermissionResolver.HasAnyPlatformPermission(user)));
+    }
+}

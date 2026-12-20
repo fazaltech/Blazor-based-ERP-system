@@ -3,7 +3,9 @@
 .brand small { display: block; color: #91a4be; font-size: .72rem; }
 .nav-scrollable { padding: 0 12px 24px; }
 .nav-section { color: #8da1bc; font-size: .65rem; letter-spacing: .12em; margin: 20px 12px 8px; }
-.nav-link, .nav-placeholder { display: block; padding: 8px 12px; font-size: .87rem; color: #b8c8da; }
-.nav-link.active { color: white; background: #2d4260; border-radius: 7px; }
+.nav-scrollable ::deep .nav-link { display: block; padding: 8px 12px; font-size: .87rem; color: #b8c8da; text-decoration: none; border-radius: 7px; }
+.nav-scrollable ::deep .nav-link:hover { color: white; background: #1f3250; }
+.nav-scrollable ::deep .nav-link.active { color: white; background: #2d4260; }
+.nav-logout { background: none; border: 0; width: 100%; text-align: left; }
 .navbar-toggler { display: none; }
 @media (max-width: 760px) { .navbar-toggler { display: block; position: absolute; right: 18px; top: 22px; } .nav-scrollable { display: none; } .navbar-toggler:checked ~ .nav-scrollable { display: block; } }

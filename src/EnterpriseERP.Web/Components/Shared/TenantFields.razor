@@ -1,0 +1,42 @@
+@using EnterpriseERP.Application.Tenants
+<div class="row g-3">
+    <div class="col-md-4">
+        <label for="code" class="form-label">Code</label>
+        <input id="code" name="Code" class="form-control text-uppercase" value="@Model.Code" required maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9-]*" />
+        <div class="form-text">Used to sign in, e.g. ACME. Letters, digits, hyphens.</div>
+    </div>
+    <div class="col-md-8">
+        <label for="name" class="form-label">Display name</label>
+        <input id="name" name="Name" class="form-control" value="@Model.Name" required maxlength="160" />
+    </div>
+    <div class="col-md-8">
+        <label for="legal" class="form-label">Legal name <span class="text-secondary small">(optional)</span></label>
+        <input id="legal" name="LegalName" class="form-control" value="@Model.LegalName" maxlength="220" />
+    </div>
+    <div class="col-md-4">
+        <label for="tax" class="form-label">Tax number <span class="text-secondary small">(optional)</span></label>
+        <input id="tax" name="TaxNumber" class="form-control" value="@Model.TaxNumber" maxlength="60" />
+    </div>
+    <div class="col-md-3">
+        <label for="currency" class="form-label">Base currency</label>
+        <input id="currency" name="BaseCurrencyCode" class="form-control text-uppercase" value="@Model.BaseCurrencyCode" required maxlength="3" pattern="[A-Za-z]{3}" />
+    </div>
+    <div class="col-md-3">
+        <label for="country" class="form-label">Country</label>
+        <input id="country" name="CountryCode" class="form-control text-uppercase" value="@Model.CountryCode" required maxlength="2" pattern="[A-Za-z]{2}" />
+    </div>
+    <div class="col-md-3">
+        <label for="timezone" class="form-label">Time zone</label>
+        <input id="timezone" name="TimeZone" class="form-control" value="@Model.TimeZone" required maxlength="80" list="timezones" />
+        <datalist id="timezones">@foreach (var zone in FormValues.CommonTimeZones) { <option value="@zone"></option> }</datalist>
+    </div>
+    <div class="col-md-3">
+        <label for="status" class="form-label">Status</label>
+        <select id="status" name="Status" class="form-select">
+            @foreach (var status in TenantStatus.All) { <option value="@status" selected="@(Model.Status == status)">@status</option> }
+        </select>
+    </div>
+</div>
+@code {
+    [Parameter, EditorRequired] public TenantInput Model { get; set; } = new();
+}

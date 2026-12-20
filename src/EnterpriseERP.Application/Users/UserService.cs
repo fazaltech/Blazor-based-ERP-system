@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.ComponentModel.DataAnnotations;
+using EnterpriseERP.Application.Authorization;
 namespace EnterpriseERP.Application.Users;
 public record UserRow(long Id, string Email, string Name, bool Active, string Roles = "", string Permissions = "");
 public interface IUserRepository
@@ -16,12 +17,14 @@ public class UserService(IUserRepository repository)
             return Task.FromResult<string?>("Enter a valid email and name (maximum 160 characters).");
         return repository.Register(email.Trim(), name.Trim(), password);
     }
-    public Task<IReadOnlyList<UserRow>> List(ClaimsPrincipal actor) {
-        if (actor.Identity?.IsAuthenticated != true || (!actor.IsInRole("SuperAdmin") && !actor.HasClaim("permission", "platform.users.view"))) throw new UnauthorizedAccessException();
+    public Task<IReadOnlyList<UserRow>> List(ClaimsPrincipal actor)
+    {
+        if (!ErpPermissionResolver.Has(actor, ErpPermissions.UsersView)) throw new UnauthorizedAccessException();
         return repository.List();
     }
     public Task<string?> Manage(ClaimsPrincipal actor, long id, string action, string value)
-    { RequireAdmin(actor); return repository.Manage(id, action, value); }
-    private static void RequireAdmin(ClaimsPrincipal actor)
-    { if (actor.Identity?.IsAuthenticated != true || !actor.IsInRole("SuperAdmin")) throw new UnauthorizedAccessException(); }
+    {
+        if (!ErpPermissionResolver.Has(actor, ErpPermissions.UsersManage)) throw new UnauthorizedAccessException();
+        return repository.Manage(id, action, value);
+    }
 }

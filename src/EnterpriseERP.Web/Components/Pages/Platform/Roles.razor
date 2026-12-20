@@ -1,0 +1,22 @@
+@page "/roles"
+@attribute [Authorize(Policy = ErpPermissions.RolesManage)]
+<PageTitle>Role templates | Enterprise ERP</PageTitle>
+<PagePlaceholder Area="Platform administration" Title="Role templates" Description="The platform role, and the system roles seeded into every new tenant."
+    Note="Each tenant gets its own copy of these system roles. Tenant administrators can change rights (except TenantAdmin's) and add custom roles for their organization only.">
+    <h2 class="h5 mt-4">Platform role</h2>
+    <div class="table-responsive"><table class="table bg-white">
+        <thead><tr><th>Role</th><th>Rights</th></tr></thead>
+        <tbody><tr><td>@ErpRoles.SuperAdmin</td><td class="small">@string.Join(", ", ErpPermissions.Platform.Select(ErpPermissions.Describe)) · no organization data</td></tr></tbody>
+    </table></div>
+    <h2 class="h5 mt-4">Tenant system roles</h2>
+    <div class="table-responsive"><table class="table bg-white">
+        <thead><tr><th>Role</th><th>Default rights</th></tr></thead>
+        <tbody>
+        @foreach (var roleCode in ErpTenantRoles.System)
+        {
+            var rights = ErpTenantRoles.DefaultPermissions[roleCode];
+            <tr><td>@ErpTenantRoles.Names[roleCode] <code class="small">@roleCode</code></td><td class="small">@(rights.Count == 0 ? "Dashboard only" : string.Join(", ", rights.Select(ErpPermissions.Describe)))</td></tr>
+        }
+        </tbody>
+    </table></div>
+</PagePlaceholder>

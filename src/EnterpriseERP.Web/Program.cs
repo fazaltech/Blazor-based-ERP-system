@@ -1,19 +1,12 @@
 using EnterpriseERP.Infrastructure;
 using EnterpriseERP.Infrastructure.Identity;
 using EnterpriseERP.Web;
+using EnterpriseERP.Web.Authorization;
 using EnterpriseERP.Web.Components;
-using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddAuthorization(options =>
-{
-    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
-    options.AddPolicy("SuperAdminOnly", policy => policy.RequireRole("SuperAdmin"));
-    options.AddPolicy("UserDirectoryView", policy => policy.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsInRole("SuperAdmin") || c.User.HasClaim("permission", "platform.users.view")));
-    foreach (var role in new[] { "TenantAdmin", "CompanyAdmin", "BranchManager", "DepartmentManager", "Employee" })
-        options.AddPolicy(role + "Only", policy => policy.RequireRole(role));
-});
+builder.Services.AddErpAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
@@ -23,8 +16,8 @@ if (args.Contains("--bootstrap-superadmin", StringComparer.Ordinal))
     await using var scope = app.Services.CreateAsyncScope();
     try
     {
-        await scope.ServiceProvider.GetRequiredService<IdentityDataSeeder>().SeedAsync();
-        Console.WriteLine("Bootstrap administrator and platform role verified.");
+        foreach (var line in await scope.ServiceProvider.GetRequiredService<IdentityDataSeeder>().SeedAsync())
+            Console.WriteLine(line);
     }
     catch (Exception ex)
     {
@@ -34,7 +27,11 @@ if (args.Contains("--bootstrap-superadmin", StringComparer.Ordinal))
     return;
 }
 
-if (!app.Environment.IsDevelopment()) app.UseExceptionHandler("/Error", createScopeForErrors: true);
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();

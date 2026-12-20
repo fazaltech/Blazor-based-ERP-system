@@ -1,0 +1,57 @@
+@page "/tenant/users/{Id:long}"
+@attribute [Authorize(Policy = ErpPermissions.TenantUsersManage)]
+@using EnterpriseERP.Application.Tenants
+@inject TenantAdministrationService Service
+@inject NavigationManager Navigation
+<PageTitle>Edit user | Enterprise ERP</PageTitle>
+<p><a href="/tenant/users">← Users</a></p>
+@if (member is null) { <div class="notice"><strong>User not found</strong><p>This person is not a member of your organization.</p></div> }
+else
+{
+    <h1>@member.Name</h1>
+    <p class="text-secondary">@member.Email</p>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    <form method="post" @onsubmit="Save" @formname="member-save" class="overview-card">
+        <AntiforgeryToken />
+        <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" role="switch" id="active" name="Active" value="true" checked="@member.MembershipActive" />
+            <label class="form-check-label" for="active">Can sign in to this organization</label>
+        </div>
+        <fieldset>
+            <legend class="form-label">Roles in this organization</legend>
+            @foreach (var role in roles)
+            {
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="Roles" value="@role.Id" id="role-@role.Id" checked="@member.RoleCodes.Contains(role.Code)" />
+                    <label class="form-check-label" for="role-@role.Id">@role.Name
+                        <span class="text-secondary small">— @(role.Permissions.Count == 0 ? "dashboard only" : string.Join(", ", role.Permissions.Select(p => ErpPermissions.Describe(p))))</span>
+                    </label>
+                </div>
+            }
+        </fieldset>
+        <p class="form-text">Password resets and account disabling are handled by the platform administrator, because one account can belong to several organizations.</p>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+}
+@code {
+    [Parameter] public long Id { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    private TenantMember? member;
+    private IReadOnlyList<TenantRole> roles = [];
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is null) return;
+        member = await Service.Member(HttpContext.User, Id);
+        roles = await Service.Roles(HttpContext.User);
+    }
+
+    private async Task Save()
+    {
+        var form = HttpContext!.Request.Form;
+        var result = await Service.UpdateMember(HttpContext.User, Id, form["Active"] == "true", FormValues.Ids(form, "Roles"));
+        if (result.Succeeded) Navigation.NavigateTo("/tenant/users?message=" + Uri.EscapeDataString(result.Message));
+        else error = result.Message;
+    }
+}

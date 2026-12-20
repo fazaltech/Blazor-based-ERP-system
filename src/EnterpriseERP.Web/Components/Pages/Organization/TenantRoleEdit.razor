@@ -1,0 +1,79 @@
+@page "/tenant/roles/new"
+@page "/tenant/roles/{Id:long}"
+@attribute [Authorize(Policy = ErpPermissions.TenantRolesManage)]
+@using EnterpriseERP.Application.Tenants
+@inject TenantAdministrationService Service
+@inject NavigationManager Navigation
+<PageTitle>@(Id is null ? "New role" : "Edit role") | Enterprise ERP</PageTitle>
+<p><a href="/tenant/roles">← Roles &amp; rights</a></p>
+@if (Id is not null && role is null) { <div class="notice"><strong>Role not found</strong><p>It does not exist in your organization.</p></div> }
+else
+{
+    <h1>@(Id is null ? "New role" : role!.Name)</h1>
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    <form method="post" @onsubmit="Save" @formname="role-save" class="overview-card">
+        <AntiforgeryToken />
+        <div class="mb-3">
+            <label for="name" class="form-label">Role name</label>
+            <input id="name" name="Name" class="form-control" value="@name" required maxlength="120" disabled="@(role?.IsSystem == true)" />
+            @if (role?.IsSystem == true) { <div class="form-text">System role names are fixed; you can change their rights.</div> }
+        </div>
+        @foreach (var (group, permissions) in Groups)
+        {
+            <fieldset class="mb-3">
+                <legend class="form-label fw-semibold">@group</legend>
+                @foreach (var permission in permissions)
+                {
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="Permissions" value="@permission" id="p-@permission" checked="@selected.Contains(permission)" />
+                        <label class="form-check-label" for="p-@permission">@ErpPermissions.Describe(permission) <code class="small text-secondary">@permission</code></label>
+                    </div>
+                }
+            </fieldset>
+        }
+        <button type="submit" class="btn btn-primary">Save role</button>
+    </form>
+    @if (role is { IsSystem: false })
+    {
+        <form method="post" @onsubmit="Delete" @formname="role-delete" class="mt-3">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-outline-danger">Delete role</button>
+            <span class="text-secondary small ms-2">Removes it from @role.Members member(s).</span>
+        </form>
+    }
+}
+@code {
+    [Parameter] public long? Id { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    private TenantRole? role;
+    private string name = "";
+    private HashSet<string> selected = [];
+    private string? error;
+    private static readonly (string, IReadOnlyList<string>)[] Groups =
+        [("Organization administration", ErpPermissions.TenantAdministration), ("Modules", ErpPermissions.Modules)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is null || Id is null) return;
+        role = await Service.Role(HttpContext.User, Id.Value);
+        if (role is not null && ErpTenantRoles.IsImmutable(role.Code)) { Navigation.NavigateTo("/tenant/roles"); return; }
+        if (role is not null) { name = role.Name; selected = role.Permissions.ToHashSet(); }
+    }
+
+    private async Task Save()
+    {
+        var form = HttpContext!.Request.Form;
+        name = role?.IsSystem == true ? role.Name : form["Name"].ToString();
+        selected = FormValues.All(form, "Permissions").ToHashSet();
+        var result = await Service.SaveRole(HttpContext.User, Id, name, selected.ToList());
+        if (result.Succeeded) Navigation.NavigateTo("/tenant/roles?message=" + Uri.EscapeDataString(result.Message));
+        else error = result.Message;
+    }
+
+    private async Task Delete()
+    {
+        var result = await Service.DeleteRole(HttpContext!.User, Id!.Value);
+        if (result.Succeeded) Navigation.NavigateTo("/tenant/roles?message=" + Uri.EscapeDataString(result.Message));
+        else error = result.Message;
+    }
+}

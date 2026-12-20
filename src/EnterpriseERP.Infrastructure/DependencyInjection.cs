@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using EnterpriseERP.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
+using EnterpriseERP.Application.Tenants;
+using EnterpriseERP.Infrastructure.Tenants;
 
 namespace EnterpriseERP.Infrastructure;
 
@@ -32,10 +34,24 @@ public static class DependencyInjection
             options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             options.Lockout.AllowedForNewUsers = true;
             options.User.RequireUniqueEmail = true;
-        }).AddEntityFrameworkStores<ApplicationIdentityDbContext>().AddDefaultTokenProviders();
+        }).AddEntityFrameworkStores<ApplicationIdentityDbContext>().AddDefaultTokenProviders()
+          .AddClaimsPrincipalFactory<ErpUserClaimsPrincipalFactory>();
         services.AddScoped<IdentityDataSeeder>();
         services.AddScoped<EnterpriseERP.Application.Users.IUserRepository, UserRepository>();
         services.AddScoped<EnterpriseERP.Application.Users.UserService>();
+        services.AddScoped<TenantRepository>();
+        services.AddScoped<ITenantRepository>(sp => sp.GetRequiredService<TenantRepository>());
+        services.AddScoped<ITenantAccessRepository>(sp => sp.GetRequiredService<TenantRepository>());
+        services.AddScoped<ITenantAdministrationRepository, TenantAdministrationRepository>();
+        services.AddScoped<TenantService>();
+        services.AddScoped<TenantAdministrationService>();
+        services.Configure<SecurityStampValidatorOptions>(options =>
+            options.OnRefreshingPrincipal = context =>
+            {
+                if (context.CurrentPrincipal is not null && context.NewPrincipal is not null)
+                    ErpUserClaimsPrincipalFactory.CarryActiveTenant(context.CurrentPrincipal, context.NewPrincipal);
+                return Task.CompletedTask;
+            });
         services.ConfigureApplicationCookie(options =>
         {
             options.LoginPath = "/account/login";

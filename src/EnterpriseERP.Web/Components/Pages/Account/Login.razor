@@ -2,32 +2,82 @@
 @layout AccountLayout
 @attribute [AllowAnonymous]
 @inject NavigationManager Navigation
-@using Microsoft.AspNetCore.Components
 
 <PageTitle>Sign in | Enterprise ERP</PageTitle>
 <div class="login-card">
-    <div class="login-mark">E</div><p class="eyebrow">ENTERPRISE ERP</p>
-    <h1>Welcome back</h1><p class="text-secondary">Sign in to your workspace.</p>
-    <p><a href="/account/register">Create account</a> · <a href="/account/forgot-password">Forgot password?</a></p>
-    @if (Error is not null) { <div class="alert alert-danger" role="alert">Invalid email or password.</div> }
-    <form method="post" action="/account/login/submit" data-enhance="false" id="login-form">
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <div class="login-mark mb-0">E</div>
+        <div><p class="eyebrow mb-0">ENTERPRISE ERP</p><small class="text-secondary">Management workspace</small></div>
+    </div>
+    <h1>Welcome back</h1>
+    <p class="text-secondary mb-4">Sign in to your workspace.</p>
+
+    @if (Error == "tenant")
+    {
+        <div class="alert alert-warning" role="alert">Your account does not have access to organization <strong>@Tenant</strong>, or it is not active.</div>
+    }
+    else if (Error is not null)
+    {
+        <div class="alert alert-danger d-flex align-items-center" role="alert">
+            <span>Invalid email or password.</span>
+        </div>
+    }
+
+    @* Posts to an HTTP endpoint so SignInManager can set the cookie before the response starts. *@
+    <form method="post" action="/account/login/submit" data-enhance="false" id="login-form" class="needs-validation" novalidate>
         <AntiforgeryToken />
-        <input type="hidden" name="ReturnUrl" value="@ReturnUrl" />
-        <label for="email" class="form-label">Email address</label>
-        <input id="email" name="Email" type="email" class="form-control mb-3" required autocomplete="username" />
-        <label for="password" class="form-label">Password</label>
-        <input id="password" name="Password" type="password" class="form-control mb-3" required autocomplete="current-password" />
-        <div class="form-check mb-3"><input id="show-password" type="checkbox" class="form-check-input" /><label for="show-password" class="form-check-label">Show password</label></div>
-        <div class="form-check mb-4"><input id="remember" type="checkbox" name="RememberMe" value="true" class="form-check-input" /><label for="remember" class="form-check-label">Remember me</label></div>
-        <button type="submit" class="btn btn-primary w-100">Sign in</button>
+        <input type="hidden" name="ReturnUrl" value="@AccountEndpoints.SafeReturnUrl(ReturnUrl)" />
+
+        <div class="mb-3">
+            <label for="email" class="form-label">Email address</label>
+            <input id="email" name="Email" type="email" class="form-control" required maxlength="254"
+                   autocomplete="username" placeholder="name@company.com" autofocus />
+            <div class="invalid-feedback">Enter a valid email address.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="password" class="form-label">Password</label>
+            <div class="input-group has-validation">
+                <input id="password" name="Password" type="password" class="form-control" required
+                       autocomplete="current-password" />
+                <button type="button" class="btn btn-outline-secondary" id="toggle-password"
+                        aria-controls="password" aria-pressed="false">Show</button>
+                <div class="invalid-feedback">Enter your password.</div>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label for="tenant" class="form-label">Organization code <span class="text-secondary small">(optional)</span></label>
+            <input id="tenant" name="TenantCode" class="form-control text-uppercase" maxlength="40" value="@Tenant"
+                   autocomplete="organization" placeholder="e.g. ACME" pattern="[A-Za-z0-9][A-Za-z0-9-]*" />
+            <div class="form-text">Leave blank to choose after signing in.</div>
+            <div class="invalid-feedback">Use letters, digits and hyphens.</div>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div class="form-check">
+                <input id="remember" type="checkbox" name="RememberMe" value="true" class="form-check-input" />
+                <label for="remember" class="form-check-label">Remember me</label>
+            </div>
+            <a href="/account/forgot-password" class="small">Forgot password?</a>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100" id="login-button">
+            <span class="spinner-border spinner-border-sm me-2 d-none" aria-hidden="true"></span>
+            <span class="label">Sign in</span>
+        </button>
     </form>
+    <p class="text-center small text-secondary mt-4 mb-0">No account? <a href="/account/register">Request access</a></p>
 </div>
 @code {
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Tenant { get; set; }
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
     protected override void OnInitialized()
     {
+        // Authenticated users are sent away from the login page.
         if (HttpContext?.User.Identity?.IsAuthenticated == true)
             Navigation.NavigateTo(AccountEndpoints.SafeReturnUrl(ReturnUrl));
     }

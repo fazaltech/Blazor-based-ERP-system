@@ -1,5 +1,48 @@
 @page "/platform/tenants"
-@attribute [Authorize(Policy = "SuperAdminOnly")]
-<PageTitle>Tenant management</PageTitle>
-<h1>Tenant management</h1>
-<p>Tenant management is planned and does not yet expose tenant data.</p>
+@attribute [Authorize(Policy = ErpPermissions.TenantsManage)]
+@inject EnterpriseERP.Application.Tenants.TenantService Service
+<PageTitle>Tenants | Enterprise ERP</PageTitle>
+<div class="dashboard-heading">
+    <div><p class="eyebrow">PLATFORM ADMINISTRATION</p><h1>Tenants</h1><p class="text-secondary">Organizations hosted on this platform. Tenant business records are never shown here.</p></div>
+    <a href="/platform/tenants/new" class="btn btn-primary">New tenant</a>
+</div>
+@if (Message is not null) { <div class="alert alert-success mt-3" role="status">@Message</div> }
+<form method="get" class="d-flex gap-2 my-3" role="search">
+    <input name="q" value="@Q" class="form-control" placeholder="Search by code or name" maxlength="100" aria-label="Search tenants" />
+    <button type="submit" class="btn btn-outline-secondary">Search</button>
+</form>
+@if (rows is null) { <p>Loading…</p> }
+else if (rows.Count == 0) { <div class="notice"><strong>No tenants found</strong><p>Create the first tenant to get started.</p></div> }
+else
+{
+    <div class="table-responsive"><table class="table align-middle bg-white">
+        <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Active members</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var t in rows)
+        {
+            <tr>
+                <td><code>@t.Code</code></td><td>@t.Name</td>
+                <td><span class="badge @StatusClass(t.Status)">@t.Status</span></td>
+                <td>@t.Members</td><td>@t.CreatedAt.ToString("yyyy-MM-dd")</td>
+                <td class="text-end"><a href="/platform/tenants/@t.Id" class="btn btn-sm btn-outline-primary">Manage</a></td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+}
+@code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    [SupplyParameterFromQuery] public string? Message { get; set; }
+    private IReadOnlyList<EnterpriseERP.Application.Tenants.TenantSummary>? rows;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is not null) rows = await Service.List(HttpContext.User, Q);
+    }
+
+    public static string StatusClass(string status) => status switch
+    {
+        "ACTIVE" => "text-bg-success", "SUSPENDED" => "text-bg-warning", _ => "text-bg-secondary",
+    };
+}

@@ -28,9 +28,9 @@ public class IdentityDatabaseCollection;
 [Collection("Identity database")]
 public class IdentityIntegrationTests
 {
-    private const string Email = "bootstrap@example.test";
+    internal const string Email = "bootstrap@example.test";
 
-    private static WebApplicationFactory<Program> CreateApp(string email = Email)
+    internal static WebApplicationFactory<Program> CreateApp(string email = Email)
     {
         var connection = Environment.GetEnvironmentVariable("ERP_IDENTITY_TEST_CONNECTION")!;
         var database = new NpgsqlConnectionStringBuilder(connection).Database;
@@ -46,7 +46,7 @@ public class IdentityIntegrationTests
             })));
     }
 
-    private static async Task EnsureBootstrap(WebApplicationFactory<Program> app)
+    internal static async Task EnsureBootstrap(WebApplicationFactory<Program> app)
     {
         await using var scope = app.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IdentityDataSeeder>().SeedAsync();
@@ -205,7 +205,127 @@ public class IdentityIntegrationTests
         }
     }
 
-    private static string Token(string html)
+    internal static async Task<HttpResponseMessage> SignIn(HttpClient client, string email, string password, string tenantCode = "")
+    {
+        var page = await client.GetAsync("/account/login");
+        var token = Token(await page.Content.ReadAsStringAsync());
+        return await client.PostAsync("/account/login/submit", new FormUrlEncodedContent(new Dictionary<string, string>
+        { ["__RequestVerificationToken"] = token, ["Email"] = email, ["Password"] = password, ["TenantCode"] = tenantCode }));
+    }
+
+    internal static async Task<long> ScalarAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(Environment.GetEnvironmentVariable("ERP_IDENTITY_TEST_CONNECTION"));
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+
+    [IdentityDatabaseFact]
+    public async Task BootstrapReportsVerificationAndPreservesErpData()
+    {
+        const string tables = "SELECT count(*) FROM information_schema.tables WHERE table_schema LIKE 'erp\\_%'";
+        const string tenants = "SELECT count(*) FROM erp_core.\"Tenants\"";
+        using var app = CreateApp();
+        await EnsureBootstrap(app);
+        var tablesBefore = await ScalarAsync(tables);
+        var tenantsBefore = await ScalarAsync(tenants);
+        await using var scope = app.Services.CreateAsyncScope();
+        var log = await scope.ServiceProvider.GetRequiredService<IdentityDataSeeder>().SeedAsync();
+        Assert.Equal(
+        [
+            "SuperAdmin role verified.",
+            "Bootstrap SuperAdmin user verified (existing password left unchanged).",
+            "SuperAdmin role assignment verified.",
+            "Seeding completed successfully."
+        ], log);
+        Assert.DoesNotContain(log, l => l.Contains(Environment.GetEnvironmentVariable("ERP_IDENTITY_TEST_PASSWORD")!, StringComparison.Ordinal));
+        Assert.Equal(tablesBefore, await ScalarAsync(tables));
+        Assert.Equal(tenantsBefore, await ScalarAsync(tenants));
+        var role = await scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>().FindByNameAsync("SuperAdmin");
+        Assert.True(role!.IsSystemRole);
+        Assert.Equal(0, await ScalarAsync("SELECT count(*) FROM erp_core.\"TenantUsers\" tu JOIN erp_core.\"Users\" u ON u.\"Id\" = tu.\"UserId\" WHERE u.\"IsBootstrapAdmin\""));
+    }
+
+    [IdentityDatabaseFact]
+    public async Task LoginIssuesSecureCookieAndSuperAdminGetsPlatformButNotTenantModules()
+    {
+        using var app = CreateApp();
+        await EnsureBootstrap(app);
+        using var client = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var anonymous = await client.GetAsync("/finance");
+        Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
+        Assert.Contains("/account/login", anonymous.Headers.Location!.OriginalString);
+
+        var wrong = await SignIn(client, Email, "Wrong-password-1!");
+        Assert.Contains("error=1", wrong.Headers.Location!.OriginalString);
+        Assert.DoesNotContain(wrong.Headers.TryGetValues("Set-Cookie", out var none) ? none : [], c => c.StartsWith(".AspNetCore.Identity.Application", StringComparison.Ordinal));
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.ResetAccessFailedCountAsync((await users.FindByEmailAsync(Email))!);
+        }
+
+        var login = await SignIn(client, Email, Environment.GetEnvironmentVariable("ERP_IDENTITY_TEST_PASSWORD")!);
+        Assert.Equal("/dashboard", login.Headers.Location?.OriginalString);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie"), c => c.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=lax", cookie, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var page in new[] { "/dashboard", "/platform/tenants", "/users", "/roles", "/permissions", "/organizations", "/settings", "/platform/audit-logs" })
+            Assert.True((await client.GetAsync(page)).StatusCode == HttpStatusCode.OK, page);
+        var dashboard = await (await client.GetAsync("/dashboard")).Content.ReadAsStringAsync();
+        Assert.Contains("Test Bootstrap", dashboard);
+        Assert.Contains("href=\"platform/tenants\"", dashboard);
+        Assert.DoesNotContain("href=\"finance\"", dashboard);
+
+        var module = await client.GetAsync("/finance");
+        Assert.Equal(HttpStatusCode.Redirect, module.StatusCode);
+        Assert.Contains("/account/access-denied", module.Headers.Location!.OriginalString);
+    }
+
+    [IdentityDatabaseFact]
+    public async Task TenantMembershipBecomesClaimsAndCrossTenantAccessIsDenied()
+    {
+        using var app = CreateApp();
+        await EnsureBootstrap(app);
+        await using var scope = app.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var factory = scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        var email = $"tenant-{Guid.NewGuid():N}@example.test";
+        var user = new ApplicationUser { UserName = email, Email = email, DisplayName = "Tenant user", IsActive = true, IdentityEnabled = true };
+        Assert.True((await users.CreateAsync(user, "Tenant!" + Guid.NewGuid().ToString("N") + "7c")).Succeeded);
+        var code = "T" + Guid.NewGuid().ToString("N")[..10];
+        long own = 0, other = 0;
+        try
+        {
+            own = await ScalarAsync($"INSERT INTO erp_core.\"Tenants\" (\"Code\",\"Name\",\"BaseCurrencyCode\",\"TimeZone\",\"CountryCode\",\"Status\") VALUES ('{code}A','Own','USD','UTC','US','ACTIVE') RETURNING \"Id\"");
+            other = await ScalarAsync($"INSERT INTO erp_core.\"Tenants\" (\"Code\",\"Name\",\"BaseCurrencyCode\",\"TimeZone\",\"CountryCode\",\"Status\") VALUES ('{code}B','Other','USD','UTC','US','ACTIVE') RETURNING \"Id\"");
+            await ScalarAsync($"INSERT INTO erp_core.\"TenantUsers\" (\"TenantId\",\"UserId\",\"IsActive\",\"JoinedAt\") VALUES ({own},{user.Id},true,now()) RETURNING \"Id\"");
+            await ScalarAsync($"INSERT INTO erp_core.\"TenantUsers\" (\"TenantId\",\"UserId\",\"IsActive\",\"JoinedAt\") VALUES ({other},{user.Id},false,now()) RETURNING \"Id\"");
+
+            var principal = await factory.CreateAsync(user);
+            Assert.Equal([own.ToString()], principal.FindAll(EnterpriseERP.Application.Authorization.ErpClaimTypes.Tenant).Select(c => c.Value));
+            Assert.False((await authorization.AuthorizeAsync(principal, own, "TenantAccess")).Succeeded); // no active tenant yet
+            ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(EnterpriseERP.Application.Authorization.ErpClaimTypes.ActiveTenant, own.ToString()));
+            Assert.True((await authorization.AuthorizeAsync(principal, own, "TenantAccess")).Succeeded);
+            Assert.False((await authorization.AuthorizeAsync(principal, other, "TenantAccess")).Succeeded);
+
+            var admin = await factory.CreateAsync((await users.FindByEmailAsync(Email))!);
+            Assert.True(admin.IsInRole("SuperAdmin"));
+            Assert.False((await authorization.AuthorizeAsync(admin, own, "TenantAccess")).Succeeded);
+        }
+        finally
+        {
+            await ScalarAsync($"WITH d AS (DELETE FROM erp_core.\"TenantUsers\" WHERE \"UserId\" = {user.Id} RETURNING 1) SELECT count(*) FROM d");
+            await ScalarAsync($"WITH d AS (DELETE FROM erp_core.\"Tenants\" WHERE \"Id\" IN ({own},{other}) RETURNING 1) SELECT count(*) FROM d");
+            await users.DeleteAsync(user);
+        }
+    }
+
+    internal static string Token(string html)
     {
         var match = Regex.Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
         Assert.True(match.Success, "Antiforgery token was not rendered.");
@@ -228,9 +348,8 @@ public class IdentityIntegrationTests
         Assert.NotNull(await service.Register(email, "Duplicate", password));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.Manage(new ClaimsPrincipal(), user.Id, "activate", ""));
         Assert.Null(await service.Manage(admin, user.Id, "activate", ""));
-        Assert.Null(await service.Manage(admin, user.Id, "role", "Employee"));
+        Assert.NotNull(await service.Manage(admin, user.Id, "role", "Employee")); // organization roles are assigned inside tenants now
         Assert.Null(await service.Manage(admin, user.Id, "permission", "platform.users.view"));
-        Assert.True(await users.IsInRoleAsync(user, "Employee"));
         Assert.Contains(await users.GetClaimsAsync(user), c => c.Type == "permission" && c.Value == "platform.users.view");
         Assert.NotNull(await service.Manage(admin, user.Id, "role", "SuperAdmin"));
         var replacement = "Replacement!" + Guid.NewGuid().ToString("N") + "9b";

@@ -1,0 +1,34 @@
+@page "/tenant/roles"
+@attribute [Authorize(Policy = ErpPermissions.TenantRolesManage)]
+@using EnterpriseERP.Application.Tenants
+@inject TenantAdministrationService Service
+<PageTitle>Roles &amp; rights | Enterprise ERP</PageTitle>
+<div class="dashboard-heading">
+    <div><p class="eyebrow">ORGANIZATION</p><h1>Roles &amp; rights</h1><p class="text-secondary">Rights granted by each role in this organization only.</p></div>
+    <a href="/tenant/roles/new" class="btn btn-primary">New role</a>
+</div>
+@if (Message is not null) { <div class="alert alert-success mt-3" role="status">@Message</div> }
+@if (roles is null) { <p>Loading…</p> }
+else
+{
+    <div class="table-responsive mt-3"><table class="table align-middle bg-white">
+        <thead><tr><th>Role</th><th>Rights</th><th>Members</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var role in roles)
+        {
+            <tr>
+                <td><strong>@role.Name</strong>@if (role.IsSystem) { <span class="badge text-bg-light ms-2">System</span> }<br /><code class="small">@role.Code</code></td>
+                <td class="small">@(role.Permissions.Count == 0 ? "Dashboard only" : string.Join(", ", role.Permissions.Select(p => ErpPermissions.Describe(p))))</td>
+                <td>@role.Members</td>
+                <td class="text-end">@if (!ErpTenantRoles.IsImmutable(role.Code)) { <a class="btn btn-sm btn-outline-primary" href="/tenant/roles/@role.Id">Edit</a> } else { <span class="text-secondary small">All rights</span> }</td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+}
+@code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? Message { get; set; }
+    private IReadOnlyList<TenantRole>? roles;
+    protected override async Task OnInitializedAsync() { if (HttpContext is not null) roles = await Service.Roles(HttpContext.User); }
+}

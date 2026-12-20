@@ -1,0 +1,20 @@
+@* Fields for adding an organization member: an existing account by email, or a new account. *@
+<div class="row g-3">
+    <div class="col-md-4">
+        <label for="@(Prefix)Email" class="form-label">Email</label>
+        <input id="@(Prefix)Email" name="@(Prefix)Email" type="email" class="form-control" maxlength="254" required="@Required" autocomplete="off" />
+    </div>
+    <div class="col-md-4">
+        <label for="@(Prefix)FullName" class="form-label">Full name <span class="text-secondary small">(new accounts)</span></label>
+        <input id="@(Prefix)FullName" name="@(Prefix)FullName" class="form-control" maxlength="160" autocomplete="off" />
+    </div>
+    <div class="col-md-4">
+        <label for="@(Prefix)Password" class="form-label">Initial password <span class="text-secondary small">(new accounts)</span></label>
+        <input id="@(Prefix)Password" name="@(Prefix)Password" type="password" class="form-control" autocomplete="new-password" />
+    </div>
+</div>
+<p class="form-text mb-0">If the email already has an account, it is added as is and its password is not changed. Otherwise a new active account is created; share the initial password securely. Passwords need 8+ characters with uppercase, lowercase, a digit and a symbol.</p>
+@code {
+    [Parameter] public string Prefix { get; set; } = "Member";
+    [Parameter] public bool Required { get; set; }
+}

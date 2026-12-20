@@ -1,0 +1,62 @@
+@page "/account/select-tenant"
+@layout AccountLayout
+@attribute [Authorize]
+@inject EnterpriseERP.Application.Tenants.ITenantAccessRepository Tenants
+<PageTitle>Choose organization | Enterprise ERP</PageTitle>
+<div class="login-card">
+    <div class="login-mark">E</div>
+    <h1>Choose an organization</h1>
+    <p class="text-secondary">Your roles and rights depend on the organization you work in. You can switch at any time.</p>
+    @if (Error is not null) { <div class="alert alert-warning" role="alert">That organization is no longer available to you.</div> }
+    @if (memberships is null) { <p>Loading…</p> }
+    else
+    {
+        @if (memberships.Count == 0 && !platform)
+        {
+            <div class="alert alert-info" role="status">Your account is not a member of any active organization. Ask an administrator to add you.</div>
+        }
+        <div class="d-grid gap-2">
+            @foreach (var membership in memberships)
+            {
+                <form method="post" action="@AccountEndpoints.SelectTenantSubmitPath" data-enhance="false">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="TenantId" value="@membership.TenantId" />
+                    <input type="hidden" name="ReturnUrl" value="@AccountEndpoints.SafeReturnUrl(ReturnUrl)" />
+                    <button type="submit" class="btn tenant-choice w-100 @(membership.TenantId == activeTenant ? "active" : "")">
+                        <strong>@membership.Name</strong><small>@membership.Code</small>
+                    </button>
+                </form>
+            }
+            @if (platform)
+            {
+                <form method="post" action="@AccountEndpoints.SelectTenantSubmitPath" data-enhance="false">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="TenantId" value="0" />
+                    <input type="hidden" name="ReturnUrl" value="@AccountEndpoints.SafeReturnUrl(ReturnUrl)" />
+                    <button type="submit" class="btn tenant-choice w-100 @(activeTenant is null ? "active" : "")">
+                        <strong>Platform administration</strong><small>No organization data</small>
+                    </button>
+                </form>
+            }
+        </div>
+    }
+    <form method="post" action="/account/logout" data-enhance="false" class="mt-4"><AntiforgeryToken /><button type="submit" class="btn btn-link p-0">Sign out</button></form>
+</div>
+@code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private IReadOnlyList<EnterpriseERP.Application.Tenants.TenantMembership>? memberships;
+    private bool platform;
+    private long? activeTenant;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext is null) return;
+        var user = HttpContext.User;
+        platform = ErpPermissionResolver.HasAnyPlatformPermission(user);
+        activeTenant = ErpTenantAccess.ActiveTenant(user);
+        var userId = ErpTenantAccess.UserId(user);
+        memberships = userId is null ? [] : await Tenants.ActiveMemberships(userId.Value);
+    }
+}

@@ -1,0 +1,13 @@
+<div class="dashboard-heading">
+    <div><p class="eyebrow">@Area.ToUpperInvariant()</p><h1>@Title</h1><p class="text-secondary">@Description</p></div>
+    <span class="status-badge">Planned</span>
+</div>
+<div class="notice"><strong>Access verified</strong><p>@Note</p></div>
+@ChildContent
+@code {
+    [Parameter, EditorRequired] public string Area { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string Description { get; set; } = "";
+    [Parameter] public string Note { get; set; } = "This page is protected and ready for implementation. No ERP business records are displayed until tenant-scoped authorization is in place.";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}
